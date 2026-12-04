@@ -1,0 +1,13 @@
+{
+  "itemGroup.quatview": "Example Mod Tab",
+  "block.quatview.example_block": "Example Block",
+  "item.quatview.example_item": "Example Item",
+
+  "quatview.configuration.title": "QuatView Configs",
+  "quatview.configuration.section.quatview.common.toml": "QuatView Configs",
+  "quatview.configuration.section.quatview.common.toml.title": "QuatView Configs",
+  "quatview.configuration.items": "Item List",
+  "quatview.configuration.logDirtBlock": "Log Dirt Block",
+  "quatview.configuration.magicNumberIntroduction": "Magic Number Text",
+  "quatview.configuration.magicNumber": "Magic Number"
+}
