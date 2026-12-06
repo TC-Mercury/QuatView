@@ -53,9 +53,12 @@ neoForge {
     // These can be tweaked, removed, or duplicated as needed.
     runs {
         client {
-            client()
-            // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            client(){
+                // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
+                systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+                programArguments.addAll('--username', 'TC__Mercury')
+            }
+
         }
 
         server {
