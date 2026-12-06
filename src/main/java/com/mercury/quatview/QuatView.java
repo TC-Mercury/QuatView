@@ -1,5 +1,6 @@
 package com.mercury.quatview;
 
+import com.mercury.quatview.entity.ModEntities;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -12,6 +13,7 @@ public class QuatView {
     public static final Logger LOGGER = LoggerFactory.getLogger(MODID);
 
     public QuatView(IEventBus modEventBus, ModContainer modContainer) {
+        ModEntities.register(modEventBus);
         LOGGER.info("QuatView initialized.");
     }
 }
