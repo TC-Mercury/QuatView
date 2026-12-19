@@ -37,7 +37,8 @@ public abstract class CameraMixin {
     private void quatview$onSetupTail(
             BlockGetter level, Entity entity, boolean detached, boolean thirdPersonReverse, float partialTick, CallbackInfo ci
     ){
-        if(!QuatViewCameraManager.update(partialTick))  return;
+        if (!QuatViewCameraManager.update(level, entity, partialTick))
+            return;
 
         CameraState state = QuatViewCameraManager.getState();
 

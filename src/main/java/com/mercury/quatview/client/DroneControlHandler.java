@@ -68,6 +68,10 @@ public final class DroneControlHandler {
             }
         }
 
+        while (ModKeyMappings.TOGGLE_HUD.consumeClick()) {
+            DebugHudOverlay.toggle();
+        }
+
         if (!(QuatViewCameraManager.getMainController().getTarget() instanceof DroneEntity drone))
             return;
 

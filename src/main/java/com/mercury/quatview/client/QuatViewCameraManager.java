@@ -4,34 +4,40 @@ import com.mercury.quatview.api.ICameraTarget;
 import com.mercury.quatview.core.camera.CameraController;
 import com.mercury.quatview.core.camera.CameraMode;
 import com.mercury.quatview.core.camera.CameraState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
 
 public final class QuatViewCameraManager {
+
     private static final CameraController MAIN_CONTROLLER = new CameraController();
+    private static final MinecraftCameraRaycaster RAYCASTER = new MinecraftCameraRaycaster();
     private static boolean enabled = true;
 
-    private QuatViewCameraManager(){}
+    private QuatViewCameraManager() {
+    }
 
-    public static CameraController getMainController(){
+    public static CameraController getMainController() {
         return MAIN_CONTROLLER;
     }
 
-    public static void setTarget(ICameraTarget target){
+    public static void setTarget(ICameraTarget target) {
         MAIN_CONTROLLER.setTarget(target);
     }
 
-    public static void clearTarget(){
+    public static void clearTarget() {
         MAIN_CONTROLLER.setTarget(null);
+        RAYCASTER.setContext(null, null);
     }
 
-    public static boolean isOverrideActive(){
+    public static boolean isOverrideActive() {
         return enabled && MAIN_CONTROLLER.hasActiveTarget();
     }
 
-    public static void setEnabled(boolean value){
+    public static void setEnabled(boolean value) {
         enabled = value;
     }
 
-    public static boolean isEnabled(){
+    public static boolean isEnabled() {
         return enabled;
     }
 
@@ -43,10 +49,11 @@ public final class QuatViewCameraManager {
         return MAIN_CONTROLLER.getMode();
     }
 
-    public static boolean update(float partialTick) {
+    public static boolean update(BlockGetter level, Entity contextEntity, float partialTick) {
         if (!isOverrideActive())
             return false;
-        return MAIN_CONTROLLER.update(partialTick);
+        RAYCASTER.setContext(level, contextEntity);
+        return MAIN_CONTROLLER.update(partialTick, RAYCASTER);
     }
 
     public static CameraState getState() {

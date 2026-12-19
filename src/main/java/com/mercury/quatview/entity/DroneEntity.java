@@ -45,6 +45,28 @@ public class DroneEntity extends Entity implements ICameraTarget {
     private final Quaternionf deltaRotScratch = new Quaternionf();
     private final Vector3f accelScratch = new Vector3f();
 
+    private static final float CLIENT_ROT_LERP = 0.5f;
+    private static final double SNAP_DISTANCE_SQR = 64.0;
+
+    private int posLerpSteps = 0;
+    private double lerpX;
+    private double lerpY;
+    private double lerpZ;
+    private boolean hasClientOrientation = false;
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+        if (this.distanceToSqr(x, y, z) > SNAP_DISTANCE_SQR || steps <= 0) {
+            this.setPos(x, y, z);
+            this.posLerpSteps = 0;
+            return;
+        }
+        this.lerpX = x;
+        this.lerpY = y;
+        this.lerpZ = z;
+        this.posLerpSteps = Math.min(steps, 3);
+    }
+
     public DroneEntity(EntityType<?> entityType, Level level) {
         super(entityType, level);
         this.setNoGravity(true);
@@ -70,7 +92,22 @@ public class DroneEntity extends Entity implements ICameraTarget {
         this.prevOrientation.set(this.currOrientation);
 
         if (this.level().isClientSide()) {
-            this.currOrientation.set(this.entityData.get(DATA_ORIENTATION));
+            if (this.posLerpSteps > 0) {
+                double nx = this.getX() + (this.lerpX - this.getX()) / (double) this.posLerpSteps;
+                double ny = this.getY() + (this.lerpY - this.getY()) / (double) this.posLerpSteps;
+                double nz = this.getZ() + (this.lerpZ - this.getZ()) / (double) this.posLerpSteps;
+                --this.posLerpSteps;
+                this.setPos(nx, ny, nz);
+            }
+
+            Quaternionf serverRot = this.entityData.get(DATA_ORIENTATION);
+            if (!this.hasClientOrientation) {
+                this.currOrientation.set(serverRot).normalize();
+                this.prevOrientation.set(this.currOrientation);
+                this.hasClientOrientation = true;
+            } else {
+                this.currOrientation.slerp(serverRot, CLIENT_ROT_LERP).normalize();
+            }
             return;
         }
 
