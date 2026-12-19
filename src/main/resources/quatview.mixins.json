@@ -6,7 +6,8 @@
     "CameraMixin",
     "EntityTurnMixin",
     "GameRendererMixin",
-    "MinecraftAccessor"
+    "MinecraftAccessor",
+    "RenderTargetMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -40,6 +40,10 @@ public final class PipCameraManager {
         return renderingPip;
     }
 
+    public static boolean isPipTarget(RenderTarget target) {
+        return renderingPip && target != null && target == pipTarget;
+    }
+
     public static boolean isEnabled() {
         return enabled;
     }
@@ -133,7 +137,6 @@ public final class PipCameraManager {
         }
     }
 
-    /** PiP gecisi biterken (AFTER_LEVEL) yalnizca pipTarget uzerinde optik shader calistirir. */
     static void processPipOptics(RenderLevelStageEvent event) {
         if (visionMode == VisionMode.OFF || pipTarget == null)
             return;
