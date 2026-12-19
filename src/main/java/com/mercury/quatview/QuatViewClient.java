@@ -15,6 +15,12 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.*;
 import net.neoforged.neoforge.common.NeoForge;
+import com.mercury.quatview.client.shader.OpticsShaderManager;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import com.mercury.quatview.client.TacticalHudOverlay;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 @Mod(value = QuatView.MODID, dist = Dist.CLIENT)
 @EventBusSubscriber(modid = QuatView.MODID, value = Dist.CLIENT)
@@ -24,6 +30,8 @@ public class QuatViewClient {
         NeoForge.EVENT_BUS.addListener(DroneControlHandler::onClientTick);
         NeoForge.EVENT_BUS.addListener(QuatViewClient::onRenderHand);
         NeoForge.EVENT_BUS.addListener(QuatViewClient::onComputeFov);
+        NeoForge.EVENT_BUS.addListener(OpticsShaderManager::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(QuatViewClient::onRenderGuiLayerPre);
     }
 
     private static void onRenderHand(RenderHandEvent event) {
@@ -46,8 +54,19 @@ public class QuatViewClient {
         ModKeyMappings.register(event);
     }
 
+    private static void onRenderGuiLayerPre(RenderGuiLayerEvent.Pre event) {
+        if (QuatViewCameraManager.isOverrideActive()
+                && VanillaGuiLayers.CROSSHAIR.equals(event.getName())) {
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent
     static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
+        event.registerAboveAll(
+                ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "tactical_hud"),
+                TacticalHudOverlay::render
+        );
         event.registerAboveAll(
                 ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "debug_hud"),
                 DebugHudOverlay::render
@@ -58,4 +77,13 @@ public class QuatViewClient {
         if (QuatViewCameraManager.isOverrideActive() && event.usedConfiguredFov())
             event.setFOV(QuatViewCameraManager.getState().fov);
     }
+
+    @SubscribeEvent
+    static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(
+                (ResourceManagerReloadListener) manager -> OpticsShaderManager.onResourceReload()
+        );
+    }
+
+
 }

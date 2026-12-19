@@ -1,0 +1,29 @@
+{
+  "targets": [
+    "swap"
+  ],
+  "passes": [
+    {
+      "name": "quatview:optics",
+      "intarget": "minecraft:main",
+      "outtarget": "swap",
+      "auxtargets": [
+        {
+          "name": "DepthSampler",
+          "id": "minecraft:main:depth"
+        }
+      ],
+      "uniforms": [
+        { "name": "VisionMode", "values": [ 0.0 ] },
+        { "name": "Time",       "values": [ 0.0 ] },
+        { "name": "NearPlane",  "values": [ 0.05 ] },
+        { "name": "FarPlane",   "values": [ 192.0 ] }
+      ]
+    },
+    {
+      "name": "blit",
+      "intarget": "swap",
+      "outtarget": "minecraft:main"
+    }
+  ]
+}

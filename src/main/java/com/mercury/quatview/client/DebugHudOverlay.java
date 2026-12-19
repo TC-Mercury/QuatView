@@ -10,6 +10,7 @@ import net.minecraft.util.Mth;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import com.mercury.quatview.client.shader.OpticsShaderManager;
 
 import java.util.Locale;
 
@@ -73,6 +74,7 @@ public final class DebugHudOverlay {
                 String.format(Locale.ROOT, "Fwd  : (%+.2f, %+.2f, %+.2f)", FWD.x, FWD.y, FWD.z),
                 String.format(Locale.ROOT, "Att  : P%+6.1f  Y%+6.1f  R%+6.1f",
                         pitchDeg, yawDeg, rollDeg),
+                String.format(Locale.ROOT, "Optic: %-10s  [G] Cycle", OpticsShaderManager.getMode()),
                 String.format(Locale.ROOT, "Vel  : %5.2f b/s   FOV: %.0f   FPS: %d",
                         speedBps, state.fov, mc.getFps())
         };
@@ -81,7 +83,6 @@ public final class DebugHudOverlay {
         int x0 = MARGIN;
         int y0 = MARGIN;
 
-        // Yari saydam koyu arka plan + sol kenar cyan vurgu seridi
         gui.fill(x0, y0, x0 + PANEL_WIDTH, y0 + panelHeight, BG_COLOR);
         gui.fill(x0, y0, x0 + 2, y0 + panelHeight, ACCENT_COLOR);
 

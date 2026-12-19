@@ -11,6 +11,7 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import com.mercury.quatview.client.shader.OpticsShaderManager;
 
 import java.util.Comparator;
 import java.util.List;
@@ -53,6 +54,7 @@ public final class DroneControlHandler {
 
         if (mc.level == null || player == null) {
             QuatViewCameraManager.clearTarget();
+            OpticsShaderManager.reset();
             return;
         }
 
@@ -68,6 +70,14 @@ public final class DroneControlHandler {
             }
         }
 
+        while (ModKeyMappings.CYCLE_VISION.consumeClick()) {
+            if (QuatViewCameraManager.isOverrideActive()) {
+                OpticsShaderManager.cycleMode();
+                player.displayClientMessage(
+                        Component.literal("QuatView Optics: " + OpticsShaderManager.getMode()), true);
+            }
+        }
+
         while (ModKeyMappings.TOGGLE_HUD.consumeClick()) {
             DebugHudOverlay.toggle();
         }
@@ -77,6 +87,7 @@ public final class DroneControlHandler {
 
         if (!drone.isCameraTargetValid()) {
             QuatViewCameraManager.clearTarget();
+            OpticsShaderManager.reset();
             return;
         }
 
@@ -104,6 +115,7 @@ public final class DroneControlHandler {
         if (QuatViewCameraManager.getMainController().getTarget() instanceof DroneEntity active) {
             PacketDistributor.sendToServer(new DroneInputPayload(active.getId(), 0, 0, 0, 0, 0, 0));
             QuatViewCameraManager.clearTarget();
+            OpticsShaderManager.reset();
             player.displayClientMessage(Component.literal("QuatView: Drone disconnected"), true);
             return;
         }
