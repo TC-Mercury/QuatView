@@ -10,6 +10,9 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Quaternionf;
+import com.mercury.quatview.client.QuatViewCameraManager;
+import com.mercury.quatview.client.shader.PipCameraManager;
+import com.mercury.quatview.core.camera.CameraMode;
 
 public class DroneRenderer extends EntityRenderer<DroneEntity> {
 
@@ -40,6 +43,11 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
+        if (QuatViewCameraManager.isOverrideActive()
+                && QuatViewCameraManager.getState().mode == CameraMode.COCKPIT
+                && entity == QuatViewCameraManager.getMainController().getTarget()) {
+            return;
+        }
         super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
 
         entity.getPrevOrientation(prevRot);

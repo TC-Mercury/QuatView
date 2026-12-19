@@ -1,17 +1,33 @@
 package com.mercury.quatview.client;
 
 import com.mercury.quatview.api.ICameraTarget;
+import com.mercury.quatview.client.shader.PipCameraManager;
 import com.mercury.quatview.core.camera.CameraController;
 import com.mercury.quatview.core.camera.CameraMode;
 import com.mercury.quatview.core.camera.CameraState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 public final class QuatViewCameraManager {
+
+    private static final float PIP_OPTICAL_FOV = 60.0f;
+    private static final float QUAT_EPSILON = 1.0e-6f;
 
     private static final CameraController MAIN_CONTROLLER = new CameraController();
     private static final MinecraftCameraRaycaster RAYCASTER = new MinecraftCameraRaycaster();
     private static boolean enabled = true;
+
+    // PiP burun kamerasi icin ayri zero-allocation durum ve tamponlar
+    private static final CameraState PIP_STATE = new CameraState();
+    private static final Vector3d PIP_PREV_POS = new Vector3d();
+    private static final Vector3d PIP_CURR_POS = new Vector3d();
+    private static final Vector3d PIP_LOCAL_OFFSET = new Vector3d();
+    private static final Vector3f PIP_OFFSET_SCRATCH = new Vector3f();
+    private static final Quaternionf PIP_PREV_ROT = new Quaternionf();
+    private static final Quaternionf PIP_CURR_ROT = new Quaternionf();
 
     private QuatViewCameraManager() {
     }
@@ -22,11 +38,13 @@ public final class QuatViewCameraManager {
 
     public static void setTarget(ICameraTarget target) {
         MAIN_CONTROLLER.setTarget(target);
+        PipCameraManager.invalidateFrame();
     }
 
     public static void clearTarget() {
         MAIN_CONTROLLER.setTarget(null);
         RAYCASTER.setContext(null, null);
+        PipCameraManager.invalidateFrame();
     }
 
     public static boolean isOverrideActive() {
@@ -52,11 +70,53 @@ public final class QuatViewCameraManager {
     public static boolean update(BlockGetter level, Entity contextEntity, float partialTick) {
         if (!isOverrideActive())
             return false;
+
+        if (PipCameraManager.isRenderingPip())
+            return updatePipState(partialTick);
+
         RAYCASTER.setContext(level, contextEntity);
         return MAIN_CONTROLLER.update(partialTick, RAYCASTER);
     }
 
     public static CameraState getState() {
-        return MAIN_CONTROLLER.getState();
+        return PipCameraManager.isRenderingPip() ? PIP_STATE : MAIN_CONTROLLER.getState();
+    }
+
+    private static boolean updatePipState(float partialTick) {
+        ICameraTarget target = MAIN_CONTROLLER.getTarget();
+        if (target == null || !target.isCameraTargetValid())
+            return false;
+
+        float t = Math.max(0.0f, Math.min(1.0f, partialTick));
+        target.getPrevPosition(PIP_PREV_POS);
+        target.getCurrentPosition(PIP_CURR_POS);
+        target.getPrevOrientation(PIP_PREV_ROT);
+        target.getCurrentOrientation(PIP_CURR_ROT);
+        target.getLocalCameraOffset(CameraMode.COCKPIT, PIP_LOCAL_OFFSET);
+
+        safeNormalize(PIP_PREV_ROT);
+        safeNormalize(PIP_CURR_ROT);
+
+        PIP_PREV_POS.lerp(PIP_CURR_POS, t, PIP_STATE.position);
+        PIP_PREV_ROT.slerp(PIP_CURR_ROT, t, PIP_STATE.orientation);
+        safeNormalize(PIP_STATE.orientation);
+
+        PIP_OFFSET_SCRATCH.set(
+                (float) PIP_LOCAL_OFFSET.x,
+                (float) PIP_LOCAL_OFFSET.y,
+                (float) PIP_LOCAL_OFFSET.z
+        );
+        PIP_STATE.orientation.transform(PIP_OFFSET_SCRATCH);
+        PIP_STATE.position.add(PIP_OFFSET_SCRATCH.x, PIP_OFFSET_SCRATCH.y, PIP_OFFSET_SCRATCH.z);
+        PIP_STATE.fov = PIP_OPTICAL_FOV;
+        PIP_STATE.mode = CameraMode.COCKPIT;
+        return true;
+    }
+
+    private static void safeNormalize(Quaternionf q) {
+        if (q.lengthSquared() < QUAT_EPSILON)
+            q.identity();
+        else
+            q.normalize();
     }
 }

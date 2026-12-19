@@ -13,7 +13,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 public final class OpticsShaderManager {
 
-    private static final ResourceLocation OPTICS_CHAIN_ID =
+    static final ResourceLocation OPTICS_CHAIN_ID =
             ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "shaders/post/optics.json");
 
     private static VisionMode mode = VisionMode.OFF;
@@ -52,6 +52,11 @@ public final class OpticsShaderManager {
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL)
             return;
+
+        if (PipCameraManager.isRenderingPip()) {
+            PipCameraManager.processPipOptics(event);
+            return;
+        }
 
         if (!QuatViewCameraManager.isOverrideActive() || mode == VisionMode.OFF)
             return;

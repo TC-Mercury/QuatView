@@ -19,6 +19,9 @@ public final class ModKeyMappings {
     public static final KeyMapping ROLL_RIGHT  = create("key.quatview.roll_right",  GLFW.GLFW_KEY_C);
     public static final KeyMapping TOGGLE_HUD = create("key.quatview.toggle_hud", GLFW.GLFW_KEY_H);
     public static final KeyMapping CYCLE_VISION = create("key.quatview.cycle_vision", GLFW.GLFW_KEY_G);
+    public static final KeyMapping TOGGLE_FLIGHT_MODE = create("key.quatview.toggle_flight_mode", GLFW.GLFW_KEY_M);
+    public static final KeyMapping TOGGLE_PIP = create("key.quatview.toggle_pip", GLFW.GLFW_KEY_P);
+    public static final KeyMapping CYCLE_PIP_VISION = create("key.quatview.cycle_pip_vision", GLFW.GLFW_KEY_O);
 
     private ModKeyMappings() {
     }
@@ -38,5 +41,8 @@ public final class ModKeyMappings {
         event.register(ROLL_RIGHT);
         event.register(TOGGLE_HUD);
         event.register(CYCLE_VISION);
+        event.register(TOGGLE_FLIGHT_MODE);
+        event.register(TOGGLE_PIP);
+        event.register(CYCLE_PIP_VISION);
     }
 }

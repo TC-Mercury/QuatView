@@ -75,6 +75,7 @@ public final class DebugHudOverlay {
                 String.format(Locale.ROOT, "Att  : P%+6.1f  Y%+6.1f  R%+6.1f",
                         pitchDeg, yawDeg, rollDeg),
                 String.format(Locale.ROOT, "Optic: %-10s  [G] Cycle", OpticsShaderManager.getMode()),
+                String.format(Locale.ROOT, "Ctrl : %-10s  [M] Switch", DroneControlHandler.getFlightMode()),
                 String.format(Locale.ROOT, "Vel  : %5.2f b/s   FOV: %.0f   FPS: %d",
                         speedBps, state.fov, mc.getFps())
         };

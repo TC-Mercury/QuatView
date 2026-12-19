@@ -21,6 +21,8 @@ import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import com.mercury.quatview.client.TacticalHudOverlay;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import com.mercury.quatview.client.PipHudOverlay;
+import com.mercury.quatview.client.shader.PipCameraManager;
 
 @Mod(value = QuatView.MODID, dist = Dist.CLIENT)
 @EventBusSubscriber(modid = QuatView.MODID, value = Dist.CLIENT)
@@ -71,6 +73,10 @@ public class QuatViewClient {
                 ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "debug_hud"),
                 DebugHudOverlay::render
         );
+        event.registerAboveAll(
+                ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "pip_hud"),
+                PipHudOverlay::render
+        );
     }
 
     private static void onComputeFov(ViewportEvent.ComputeFov event) {
@@ -80,10 +86,9 @@ public class QuatViewClient {
 
     @SubscribeEvent
     static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener(
-                (ResourceManagerReloadListener) manager -> OpticsShaderManager.onResourceReload()
-        );
+        event.registerReloadListener((ResourceManagerReloadListener) manager -> {
+            OpticsShaderManager.onResourceReload();
+            PipCameraManager.onResourceReload();
+        });
     }
-
-
 }

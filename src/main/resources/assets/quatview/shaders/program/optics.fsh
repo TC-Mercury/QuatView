@@ -113,6 +113,10 @@ float drawCornerBrackets(vec2 uv) {
 
 void main() {
     vec3 color = texture(DiffuseSampler, texCoord).rgb;
+    if (VisionMode < 0.5) {
+            fragColor = vec4(color, 1.0);
+            return;
+        }
     float rawDepth = texture(DepthSampler, texCoord).r;
     float linearDepth = linearizeDepth(rawDepth);
     bool isSky = rawDepth >= 0.9998;
