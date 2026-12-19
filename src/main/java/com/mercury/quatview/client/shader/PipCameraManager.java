@@ -15,8 +15,17 @@ import net.minecraft.client.renderer.PostChain;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.lwjgl.opengl.GL11;
 
+/**
+ * Off-screen Framebuffer Object (FBO) manager for the Picture-in-Picture (PiP) nose camera.
+ *
+ * Each frame before the main scene renders (hooked via GameRendererMixin), this class swaps
+ * Minecraft's mainRenderTarget to a 1/3-scale off-screen TextureTarget (color + depth attachments),
+ * renders a complete second camera pass from the drone's nose (COCKPIT), runs an independent
+ * optical PostChain on it, and restores the primary RenderTarget and projection matrix.
+ */
 public final class PipCameraManager {
 
+    // Clamp off-screen FBO dimensions: 1/3 scale (~1/9th pixel load) keeps frame rate high
     private static final int MIN_WIDTH = 256;
     private static final int MAX_WIDTH = 640;
     private static final int MIN_HEIGHT = 144;
@@ -36,10 +45,12 @@ public final class PipCameraManager {
     private PipCameraManager() {
     }
 
+    /** True strictly while the nested off-screen nose camera pass is executing. */
     public static boolean isRenderingPip() {
         return renderingPip;
     }
 
+    /** Used by RenderTargetMixin to lock glViewport whenever Minecraft rebinds pipTarget with setViewport=false. */
     public static boolean isPipTarget(RenderTarget target) {
         return renderingPip && target != null && target == pipTarget;
     }
@@ -62,6 +73,7 @@ public final class PipCameraManager {
         visionMode = visionMode.next();
     }
 
+    /** Marks the cached FBO texture stale when switching or disconnecting targets. */
     public static void invalidateFrame() {
         hasValidFrame = false;
     }
@@ -71,6 +83,7 @@ public final class PipCameraManager {
         chainLoadFailed = false;
     }
 
+    /** Suppresses the PiP monitor automatically when the main camera is already in COCKPIT mode. */
     public static boolean shouldShowOverlay() {
         return enabled
                 && hasValidFrame
@@ -79,6 +92,7 @@ public final class PipCameraManager {
                 && QuatViewCameraManager.getMode() != CameraMode.COCKPIT;
     }
 
+    /** Returns the raw OpenGL color texture handle of the off-screen FBO for HUD blitting. */
     public static int getColorTextureId() {
         return pipTarget != null ? pipTarget.getColorTextureId() : -1;
     }
@@ -89,6 +103,10 @@ public final class PipCameraManager {
         return (float) pipTarget.width / (float) pipTarget.height;
     }
 
+    /**
+     * Executes the nested off-screen render-to-texture pass into pipTarget.
+     * Re-entrancy is guarded by renderingPip so GameRendererMixin does not recurse infinitely.
+     */
     public static void renderPipIfActive(
             Minecraft mc,
             GameRenderer gameRenderer,
@@ -121,14 +139,17 @@ public final class PipCameraManager {
 
             gameRenderer.renderLevel(deltaTracker);
 
-            // Sky clearColor (alpha=0) ve bulut blend'inin sifirladigi alfa kanalini 1.0 yap
+            // Minecraft clears sky/clouds with alpha=0, which causes position_tex.fsh to discard those pixels.
+            // Masking RGB off and clearing only the alpha channel forces alpha=1.0 in a single GPU call.
             pipTarget.bindWrite(false);
             RenderSystem.colorMask(false, false, false, true);
+            // Yes, I am manually nuking the alpha channel. Leave me alone.
             RenderSystem.clearColor(0.0f, 0.0f, 0.0f, 1.0f);
             RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
 
             hasValidFrame = true;
         } finally {
+            // Always restore color mask, primary FBO, and projection even if a render exception occurs
             RenderSystem.colorMask(true, true, true, true);
             ((MinecraftAccessor) mc).quatview$setMainRenderTarget(mainTarget);
             mainTarget.bindWrite(true);
@@ -137,6 +158,7 @@ public final class PipCameraManager {
         }
     }
 
+    /** Runs the dedicated PiP PostChain at the end of the off-screen level pass (AFTER_LEVEL). */
     static void processPipOptics(RenderLevelStageEvent event) {
         if (visionMode == VisionMode.OFF || pipTarget == null)
             return;

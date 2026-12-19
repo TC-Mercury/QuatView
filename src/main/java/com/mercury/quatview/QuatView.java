@@ -8,6 +8,10 @@ import net.neoforged.fml.common.Mod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Common entrypoint for the QuatView mod (runs on both logical client and server).
+ * Wires shared entity types and C2S flight-control networking onto the mod lifecycle bus.
+ */
 @Mod(QuatView.MODID)
 public class QuatView {
     public static final String MODID = "quatview";

@@ -1,5 +1,9 @@
 package com.mercury.quatview.core.camera;
 
+/**
+ * Post-processing optical sensor modes shared between the main screen and the PiP nose camera.
+ * shaderId is uploaded directly to the VisionMode uniform in optics.fsh.
+ */
 public enum VisionMode {
     OFF(0.0f),
     FLIR_WHOT(1.0f),

@@ -10,6 +10,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
+/**
+ * Client-to-server (C2S) network packet transmitting normalized 6-DoF flight inputs
+ * (translation axes + PD torque commands) for a linked DroneEntity every client tick.
+ */
 public record DroneInputPayload(
         int entityId,
         float forward,
@@ -23,6 +27,7 @@ public record DroneInputPayload(
     public static final Type<DroneInputPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "drone_input"));
 
+    // Compact 28-byte binary layout (1 int + 6 floats) with zero NBT/JSON overhead
     public static final StreamCodec<ByteBuf, DroneInputPayload> STREAM_CODEC = StreamCodec.of(
             (buf, msg) -> {
                 buf.writeInt(msg.entityId);
@@ -44,6 +49,7 @@ public record DroneInputPayload(
             )
     );
 
+    // Server-side maximum radio link range (256 blocks) to reject spoofed or out-of-range packets
     private static final double MAX_CONTROL_DIST_SQR = 256.0 * 256.0;
 
     @Override
@@ -51,6 +57,7 @@ public record DroneInputPayload(
         return TYPE;
     }
 
+    /** Runs on the server main thread to validate range and forward inputs to the target drone. */
     public static void handleServer(DroneInputPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             Player player = context.player();

@@ -1,6 +1,7 @@
 package com.mercury.quatview.client;
 
 import com.mercury.quatview.api.ICameraTarget;
+import com.mercury.quatview.client.shader.OpticsShaderManager;
 import com.mercury.quatview.core.camera.CameraState;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -10,10 +11,14 @@ import net.minecraft.util.Mth;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
-import com.mercury.quatview.client.shader.OpticsShaderManager;
 
 import java.util.Locale;
 
+/**
+ * Top-left live telemetry panel (toggled via H) exposing real-time mathematical diagnostics:
+ * camera position, raw unit quaternion components, unit norm |q| (drift verification),
+ * basis forward vector, Euler attitude readout, active optic/control modes, speed, FOV, and FPS.
+ */
 public final class DebugHudOverlay {
 
     private static final int MARGIN = 8;
@@ -27,7 +32,7 @@ public final class DebugHudOverlay {
     private static final int TEXT_COLOR = 0xFFE6EDF3;
     private static final int MUTED_COLOR = 0xFF8B949E;
 
-    // Render dongusunde sifir tahsis icin tamponlar
+    // Zero-allocation scratch buffers for per-frame telemetry formatting
     private static final Vector3f FWD = new Vector3f();
     private static final Vector3f UP = new Vector3f();
     private static final Vector3f RIGHT = new Vector3f();

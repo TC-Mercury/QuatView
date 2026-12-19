@@ -15,11 +15,21 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
+/**
+ * 6-DoF quaternion-driven quadrotor entity serving as the primary testbed for QuatView.
+ *
+ * Physics runs authoritatively on the server at 20 TPS: pilot torque inputs integrate into
+ * damped body-local angular velocities, which compose onto currOrientation via right-multiplication
+ * (q_new = q_old * dq) so pitch, yaw, and roll always act along the drone's own frame without gimbal lock.
+ * Clients smoothly interpolate synced positions (lerpTo) and orientations (SLERP).
+ */
 public class DroneEntity extends Entity implements ICameraTarget {
 
+    // Synchronizes the full unit quaternion to tracking clients via NeoForge/vanilla entity data
     private static final EntityDataAccessor<Quaternionf> DATA_ORIENTATION =
             SynchedEntityData.defineId(DroneEntity.class, EntityDataSerializers.QUATERNION);
 
+    // Vertical center of the drone chassis relative to entity feet position
     private static final double CENTER_Y_OFFSET = 0.175;
     private static final float LINEAR_ACCEL = 0.08f;
     private static final double LINEAR_DRAG = 0.88;
@@ -27,14 +37,17 @@ public class DroneEntity extends Entity implements ICameraTarget {
     private static final float ANGULAR_DRAG = 0.78f;
     private static final float SYNC_EPSILON = 1.0e-5f;
 
+    // Previous and current tick orientations used for sub-tick SLERP by DroneRenderer and CameraController
     private final Quaternionf prevOrientation = new Quaternionf();
     private final Quaternionf currOrientation = new Quaternionf();
     private final Quaternionf lastSyncedOrientation = new Quaternionf();
 
+    // Body-local angular velocities (rad/tick)
     private float pitchVel = 0.0f;
     private float yawVel = 0.0f;
     private float rollVel = 0.0f;
 
+    // Clamped [-1, +1] control inputs received from DroneInputPayload
     private float inputForward = 0.0f;
     private float inputStrafe = 0.0f;
     private float inputLift = 0.0f;
@@ -42,9 +55,11 @@ public class DroneEntity extends Entity implements ICameraTarget {
     private float inputYaw = 0.0f;
     private float inputRoll = 0.0f;
 
+    // Zero-allocation scratch objects for server-side tick integration
     private final Quaternionf deltaRotScratch = new Quaternionf();
     private final Vector3f accelScratch = new Vector3f();
 
+    // Client-side network smoothing parameters
     private static final float CLIENT_ROT_LERP = 0.5f;
     private static final double SNAP_DISTANCE_SQR = 64.0;
 
@@ -54,6 +69,11 @@ public class DroneEntity extends Entity implements ICameraTarget {
     private double lerpZ;
     private boolean hasClientOrientation = false;
 
+    /**
+     * Smooths incoming server position packets over at most 3 ticks, snapping immediately
+     * if the drone teleported farther than 8 blocks (SNAP_DISTANCE_SQR).
+     */
+    //I hate this
     @Override
     public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
         if (this.distanceToSqr(x, y, z) > SNAP_DISTANCE_SQR || steps <= 0) {
@@ -77,6 +97,7 @@ public class DroneEntity extends Entity implements ICameraTarget {
         builder.define(DATA_ORIENTATION, new Quaternionf());
     }
 
+    /** Stores normalized pilot control inputs sent by the server network handler. */
     public void setControlInputs(float forward, float strafe, float lift, float pitch, float yaw, float roll) {
         this.inputForward = clampUnit(forward);
         this.inputStrafe = clampUnit(strafe);
@@ -91,6 +112,7 @@ public class DroneEntity extends Entity implements ICameraTarget {
         super.tick();
         this.prevOrientation.set(this.currOrientation);
 
+        // Client branch: interpolate synced position and SLERP toward the latest server quaternion
         if (this.level().isClientSide()) {
             if (this.posLerpSteps > 0) {
                 double nx = this.getX() + (this.lerpX - this.getX()) / (double) this.posLerpSteps;
@@ -111,10 +133,12 @@ public class DroneEntity extends Entity implements ICameraTarget {
             return;
         }
 
+        // Server branch: integrate damped body-local angular velocities
         this.pitchVel = (this.pitchVel + this.inputPitch * ANGULAR_ACCEL) * ANGULAR_DRAG;
         this.yawVel = (this.yawVel + this.inputYaw * ANGULAR_ACCEL) * ANGULAR_DRAG;
         this.rollVel = (this.rollVel + this.inputRoll * ANGULAR_ACCEL) * ANGULAR_DRAG;
 
+        // Apply incremental local rotation by right-multiplying onto currOrientation and re-normalizing
         if (Math.abs(pitchVel) > 1e-5f || Math.abs(yawVel) > 1e-5f || Math.abs(rollVel) > 1e-5f) {
             this.deltaRotScratch.identity()
                     .rotateY(this.yawVel)
@@ -123,11 +147,13 @@ public class DroneEntity extends Entity implements ICameraTarget {
             this.currOrientation.mul(this.deltaRotScratch).normalize();
         }
 
+        // Only push a network update when orientation actually changed beyond SYNC_EPSILON
         if (!this.currOrientation.equals(this.lastSyncedOrientation, SYNC_EPSILON)) {
             this.lastSyncedOrientation.set(this.currOrientation);
             this.entityData.set(DATA_ORIENTATION, new Quaternionf(this.currOrientation));
         }
 
+        // Transform local thrust vector (-Z forward, +Y lift, +X strafe) into world space
         this.accelScratch.set(
                 this.inputStrafe * LINEAR_ACCEL,
                 this.inputLift * LINEAR_ACCEL,
@@ -139,6 +165,7 @@ public class DroneEntity extends Entity implements ICameraTarget {
                 .add(this.accelScratch.x, this.accelScratch.y, this.accelScratch.z)
                 .scale(LINEAR_DRAG);
 
+        // Zero out tiny floating-point creep so the drone comes to a clean hover
         if (vel.lengthSqr() < 1.0e-7)
             vel = Vec3.ZERO;
 
@@ -194,6 +221,7 @@ public class DroneEntity extends Entity implements ICameraTarget {
         out.set(this.currOrientation);
     }
 
+    /** Defines the drone-local camera mount points (-Z = in front of nose, +Z = behind tail). */
     @Override
     public void getLocalCameraOffset(CameraMode mode, Vector3d out) {
         switch (mode) {

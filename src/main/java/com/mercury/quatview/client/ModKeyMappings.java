@@ -5,6 +5,9 @@ import net.minecraft.client.KeyMapping;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import org.lwjgl.glfw.GLFW;
 
+/**
+ * Central registry for all QuatView client key bindings exposed in Minecraft's Controls menu.
+ */
 public final class ModKeyMappings {
 
     private static final String CATEGORY = "key.categories.quatview";

@@ -14,6 +14,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 
+/**
+ * Top-right Picture-in-Picture (PiP) monitor displaying the raw OpenGL color texture
+ * rendered by PipCameraManager's off-screen TextureTarget FBO.
+ */
 public final class PipHudOverlay {
 
     private static final int MARGIN = 8;
@@ -44,15 +48,16 @@ public final class PipHudOverlay {
         int y0 = MARGIN + HEADER_HEIGHT;
         int y1 = y0 + viewH;
 
-        // 1. Dis cerceve ve baslik seridi
+        // 1. Frame border, header bar, and dark fallback backdrop
         gui.fill(x0 - 1, y0 - HEADER_HEIGHT - 1, x1 + 1, y1 + 1, BORDER_COLOR);
         gui.fill(x0, y0 - HEADER_HEIGHT, x1, y0, HEADER_BG);
         gui.fill(x0, y0, x1, y1, 0xFF05080D);
 
-        // GuiGraphics tamponunu bosalt ki FBO dokusu arka planin USTUNE cizilsin
+        // Flush GuiGraphics's batched fills before issuing a raw draw call so the backdrop doesn't paint over the FBO quad
         gui.flush();
 
-        // 2. Off-screen FBO renk dokusunu dogrudan ekrana blit et (V ekseni ters: 1 -> 0)
+        // 2. Blit the off-screen FBO color attachment directly onto a screen-space quad.
+        // V coordinates are flipped (1 -> 0) because OpenGL textures have origin at bottom-left while GUI space is top-left.
         RenderSystem.setShader(GameRenderer::getPositionTexShader);
         RenderSystem.setShaderTexture(0, texId);
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -71,7 +76,7 @@ public final class PipHudOverlay {
         RenderSystem.enableDepthTest();
         RenderSystem.enableBlend();
 
-        // 3. Baslik yazisi ve kucuk merkez nisangahi
+        // 3. Scaled header label and nose-sensor center crosshair
         String title = "NOSE CAM [" + PipCameraManager.getVisionMode() + "]  [P/O]";
         PoseStack pose = gui.pose();
         pose.pushPose();

@@ -1,6 +1,7 @@
 package com.mercury.quatview.client;
 
 import com.mercury.quatview.client.shader.OpticsShaderManager;
+import com.mercury.quatview.client.shader.PipCameraManager;
 import com.mercury.quatview.core.camera.CameraMode;
 import com.mercury.quatview.core.camera.FlightControlMode;
 import com.mercury.quatview.core.camera.QuaternionFlightController;
@@ -16,15 +17,22 @@ import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import com.mercury.quatview.client.shader.PipCameraManager;
 
 import java.util.Comparator;
 import java.util.List;
 
+/**
+ * Client-side input router bridging keyboard, mouse (via EntityTurnMixin), hotkeys,
+ * and QuaternionFlightController to the server-side DroneEntity.
+ *
+ * While linked to a drone, player movement impulses are captured and zeroed out so the
+ * pilot stays stationary on the ground while WASD/Space/Shift and mouse steer the drone.
+ */
 public final class DroneControlHandler {
 
     private static final double LINK_SEARCH_RADIUS = 64.0;
     private static final float FREE_LOOK_KEY_SPEED = 0.08f;
+    // Vanilla Entity.turn converts mouse delta into degrees at 0.15 deg per unit
     private static final float MOUSE_RAD_PER_UNIT = (float) Math.toRadians(0.15);
     private static final float MOUSE_AIM_SENSITIVITY = 0.35f;
     private static final float FPV_ACRO_SENSITIVITY = 0.55f;
@@ -45,10 +53,15 @@ public final class DroneControlHandler {
         return FLIGHT_CONTROLLER.getMode();
     }
 
+    /** Exposes the 3D world-space aim direction for TacticalHudOverlay's reticle projection. */
     public static void getAimDirection(Vector3f out) {
         FLIGHT_CONTROLLER.getAimDirection(out);
     }
 
+    /**
+     * Receives raw mouse deltas intercepted by EntityTurnMixin.
+     * Routes them to the 360-deg camera orbit in FREE_LOOK or to the flight controller otherwise.
+     */
     public static void onMouseDelta(double yRot, double xRot) {
         if (QuatViewCameraManager.getMode() == CameraMode.FREE_LOOK) {
             float deltaYawRad = (float) (-yRot * MOUSE_RAD_PER_UNIT);
@@ -65,16 +78,19 @@ public final class DroneControlHandler {
         FLIGHT_CONTROLLER.addMouseInput(deltaYawRad, deltaPitchRad);
     }
 
+    /**
+     * Hijacks vanilla player movement input each tick while drone control is active
+     * so the player body does not walk off a cliff while flying remotely.
+     */
     public static void onMovementInput(MovementInputUpdateEvent event) {
         if (!QuatViewCameraManager.isOverrideActive())
             return;
 
         Input input = event.getInput();
 
-        cachedForward = axis(input.up, input.down);
-        cachedStrafe = axis(input.right, input.left);
+        cachedForward = input.forwardImpulse;
+        cachedStrafe = -input.leftImpulse;
         cachedLift = (input.jumping ? 1.0f : 0.0f) - (input.shiftKeyDown ? 1.0f : 0.0f);
-
 
         input.forwardImpulse = 0.0f;
         input.leftImpulse = 0.0f;
@@ -86,6 +102,7 @@ public final class DroneControlHandler {
         input.shiftKeyDown = false;
     }
 
+    /** Processes hotkeys, computes PD attitude commands, and sends DroneInputPayload at 20 TPS. */
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
@@ -162,6 +179,7 @@ public final class DroneControlHandler {
         drone.getPrevOrientation(PREV_ROT);
         drone.getCurrentOrientation(CURR_ROT);
 
+        // Hold hover and resync aim whenever a GUI screen (pause, chat, inventory) is open
         if (mc.screen != null) {
             FLIGHT_CONTROLLER.syncTo(CURR_ROT);
             PacketDistributor.sendToServer(new DroneInputPayload(drone.getId(), 0, 0, 0, 0, 0, 0));
@@ -192,6 +210,7 @@ public final class DroneControlHandler {
         ));
     }
 
+    /** Links to the closest DroneEntity within LINK_SEARCH_RADIUS, or cleanly disconnects if already linked. */
     private static void toggleDroneLink(LocalPlayer player) {
         if (QuatViewCameraManager.getMainController().getTarget() instanceof DroneEntity active) {
             PacketDistributor.sendToServer(new DroneInputPayload(active.getId(), 0, 0, 0, 0, 0, 0));

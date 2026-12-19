@@ -8,11 +8,18 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 
+/**
+ * Minecraft voxel adapter for ICameraRaycaster.
+ *
+ * Uses ClipContext.Block.VISUAL (so non-solid foliage/grass doesn't yank the camera abruptly)
+ * and ClipContext.Fluid.NONE (so the camera can pass smoothly through water surfaces).
+ */
 public final class MinecraftCameraRaycaster implements ICameraRaycaster {
 
     private BlockGetter level;
     private Entity contextEntity;
 
+    /** Binds the current frame's world and camera entity before running collision rays. */
     public void setContext(BlockGetter level, Entity contextEntity) {
         this.level = level;
         this.contextEntity = contextEntity;

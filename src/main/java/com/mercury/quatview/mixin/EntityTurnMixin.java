@@ -9,6 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Intercepts raw mouse-look deltas on LocalPlayer while linked to a drone.
+ *
+ * Canceling Entity.turn prevents the standing player's head from spinning in place
+ * while cleanly forwarding scaled mouse deltas to the flight controller or FREE_LOOK orbit.
+ */
 @Mixin(Entity.class)
 public abstract class EntityTurnMixin {
 

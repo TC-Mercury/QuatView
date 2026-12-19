@@ -11,8 +11,16 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
+/**
+ * Client-side facade bridging Minecraft hooks (CameraMixin, FOV event, HUD overlays)
+ * to the engine-agnostic CameraController.
+ *
+ * Maintains a separate zero-allocation PIP_STATE for the off-screen nose camera pass so
+ * rendering the second viewpoint never disturbs MAIN_CONTROLLER's spring-damper or dt clock.
+ */
 public final class QuatViewCameraManager {
 
+    // Narrower optical lens FOV for the nose sensor feed compared to the dynamic third-person chase FOV
     private static final float PIP_OPTICAL_FOV = 60.0f;
     private static final float QUAT_EPSILON = 1.0e-6f;
 
@@ -20,7 +28,7 @@ public final class QuatViewCameraManager {
     private static final MinecraftCameraRaycaster RAYCASTER = new MinecraftCameraRaycaster();
     private static boolean enabled = true;
 
-    // PiP burun kamerasi icin ayri zero-allocation durum ve tamponlar
+    // Dedicated zero-allocation state and scratch buffers for the nested PiP nose camera pass
     private static final CameraState PIP_STATE = new CameraState();
     private static final Vector3d PIP_PREV_POS = new Vector3d();
     private static final Vector3d PIP_CURR_POS = new Vector3d();
@@ -67,6 +75,10 @@ public final class QuatViewCameraManager {
         return MAIN_CONTROLLER.getMode();
     }
 
+    /**
+     * Updates whichever camera pass is currently active (PiP nose pass or primary viewport pass).
+     * Called directly from CameraMixin at the tail of Camera.setup.
+     */
     public static boolean update(BlockGetter level, Entity contextEntity, float partialTick) {
         if (!isOverrideActive())
             return false;
@@ -78,10 +90,15 @@ public final class QuatViewCameraManager {
         return MAIN_CONTROLLER.update(partialTick, RAYCASTER);
     }
 
+    /** Returns the active pass's CameraState transparently so mixins and FOV hooks need no branching. */
     public static CameraState getState() {
         return PipCameraManager.isRenderingPip() ? PIP_STATE : MAIN_CONTROLLER.getState();
     }
 
+    /**
+     * Computes a rigid COCKPIT transform for the off-screen nose camera directly from target snapshots
+     * via LERP + SLERP, bypassing spring-damper physics and wall raycasts intentionally.
+     */
     private static boolean updatePipState(float partialTick) {
         ICameraTarget target = MAIN_CONTROLLER.getTarget();
         if (target == null || !target.isCameraTargetValid())

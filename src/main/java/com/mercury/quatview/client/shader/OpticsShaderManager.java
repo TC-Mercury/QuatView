@@ -11,8 +11,16 @@ import net.minecraft.client.renderer.PostChain;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
+/**
+ * Manages the full-screen GLSL post-processing chain (optics.json / optics.fsh)
+ * for the main viewport and delegates to PipCameraManager during off-screen PiP passes.
+ *
+ * Hooked at RenderLevelStageEvent.Stage.AFTER_LEVEL so the optical filter processes
+ * the complete 3D world (terrain, entities, sky, water) while leaving the 2D HUD crisp on top.
+ */
 public final class OpticsShaderManager {
 
+    // Package-private so PipCameraManager reuses the exact same multi-pass shader definition
     static final ResourceLocation OPTICS_CHAIN_ID =
             ResourceLocation.fromNamespaceAndPath(QuatView.MODID, "shaders/post/optics.json");
 
@@ -44,11 +52,17 @@ public final class OpticsShaderManager {
         mode = VisionMode.OFF;
     }
 
+    /** Flags the PostChain for safe rebuild on the render thread after a resource pack reload (F3+T). */
     public static void onResourceReload() {
         needsReload = true;
         loadFailed = false;
     }
 
+    /**
+     * Runs once the 3D scene finishes rendering into the active RenderTarget.
+     * Routes off-screen PiP passes to PipCameraManager so the main screen and nose camera
+     * can run completely independent optical modes simultaneously.
+     */
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL)
             return;
@@ -70,6 +84,7 @@ public final class OpticsShaderManager {
         if (postChain == null || loadFailed)
             return;
 
+        // Keep internal ping-pong FBO attachments synchronized with window resizing
         if (mainTarget.width != lastWidth || mainTarget.height != lastHeight) {
             postChain.resize(mainTarget.width, mainTarget.height);
             lastWidth = mainTarget.width;
@@ -84,11 +99,13 @@ public final class OpticsShaderManager {
         postChain.setUniform("NearPlane", GameRenderer.PROJECTION_Z_NEAR);
         postChain.setUniform("FarPlane", farPlane);
 
+        // Full-screen post pass overwrites every pixel cleanly without depth testing or alpha blending
         RenderSystem.disableBlend();
         RenderSystem.disableDepthTest();
         RenderSystem.resetTextureMatrix();
 
         postChain.process(event.getPartialTick().getGameTimeDeltaTicks());
+        // PostChain leaves its internal swap target bound; rebind mainTarget for subsequent GUI rendering
         mainTarget.bindWrite(false);
     }
 

@@ -1,5 +1,8 @@
 #version 150
 
+// Multi-mode optical post-processing fragment shader shared by the main viewport and PiP FBO.
+// Modes (VisionMode uniform): 0=OFF, 1=FLIR_WHOT, 2=FLIR_IRON, 3=DEPTH, 4=SOBEL.
+
 uniform sampler2D DiffuseSampler;
 uniform sampler2D DepthSampler;
 
@@ -14,17 +17,20 @@ in vec2 oneTexel;
 
 out vec4 fragColor;
 
+// ITU-R BT.709 relative luminance weights matching human photopic eye sensitivity
 float luminance(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// Donanim Z-buffer degerini [0,1] dogrusal mesafeye (blok cinsinden) cevirir
+// Inverts perspective projection depth compression (non-linear [0,1] Z-buffer -> linear view distance in blocks).
+// Necessary because raw hardware depth packs ~90% of its precision into the first few blocks.
 float linearizeDepth(float rawDepth) {
     float zNdc = rawDepth * 2.0 - 1.0;
     return (2.0 * NearPlane * FarPlane) / (FarPlane + NearPlane - zNdc * (FarPlane - NearPlane));
 }
 
-// 3x3 Sobel konvolusyonu: hem parlaklik hem derinlik kenarlarini birlestirir
+// Dual-channel 3x3 Sobel convolution combining luminance gradients and depth discontinuities.
+// Luminance edges catch surface texture detail; depth edges catch crisp 3D silhouettes even on uniform colors.
 float computeSobel(vec2 uv) {
     float lTL = luminance(texture(DiffuseSampler, uv + vec2(-oneTexel.x,  oneTexel.y)).rgb);
     float lT  = luminance(texture(DiffuseSampler, uv + vec2( 0.0,         oneTexel.y)).rgb);
@@ -35,6 +41,7 @@ float computeSobel(vec2 uv) {
     float lB  = luminance(texture(DiffuseSampler, uv + vec2( 0.0,        -oneTexel.y)).rgb);
     float lBR = luminance(texture(DiffuseSampler, uv + vec2( oneTexel.x, -oneTexel.y)).rgb);
 
+    // Standard Sobel horizontal (Gx) and vertical (Gy) kernels: [-1,0,1; -2,0,2; -1,0,1]
     float gxL = -lTL - 2.0 * lL - lBL + lTR + 2.0 * lR + lBR;
     float gyL = -lTL - 2.0 * lT - lTR + lBL + 2.0 * lB + lBR;
     float edgeLuma = length(vec2(gxL, gyL));
@@ -56,18 +63,22 @@ float computeSobel(vec2 uv) {
     return clamp(max(edgeLuma * 0.9, edgeDepth), 0.0, 1.0);
 }
 
+// Fast stateless 2D hash for animated thermal sensor grain
 float hashNoise(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
 
-// Ortak fiziksel termal yogunluk modeli (FLIR_WHOT ve FLIR_IRON tarafindan paylasilir)
+// Shared physical thermal intensity model used by both FLIR_WHOT and FLIR_IRON.
+// Combines luminance, warm-hue bias (R - B), Beer-Lambert atmospheric falloff, Sobel sharpening,
+// subtle scanlines, sensor noise, and lens vignetting.
 float computeThermal(vec3 color, float linearDepth, bool isSky) {
     float luma = luminance(color);
     float warmth = max(color.r - color.b, 0.0);
     float edge = computeSobel(texCoord);
 
+    // Deep sky radiates cold thermal background
     float thermal = 0.05;
     if (!isSky) {
         float atmospheric = exp(-linearDepth * 0.011);
@@ -86,7 +97,7 @@ float computeThermal(vec3 color, float linearDepth, bool isSky) {
     return clamp((thermal + noise) * scanline * vignette, 0.0, 1.0);
 }
 
-// FLIR Ironbow sahte renkli isi haritasi (soguk lacivert -> mor -> kirmizi -> turuncu -> beyaz)
+// 5-stop piecewise-linear FLIR Ironbow false-color LUT (navy -> violet -> crimson -> orange -> white-hot)
 vec3 ironbowPalette(float t) {
     vec3 c0 = vec3(0.02, 0.01, 0.12);
     vec3 c1 = vec3(0.36, 0.04, 0.48);
@@ -100,7 +111,7 @@ vec3 ironbowPalette(float t) {
     return mix(c3, c4, (t - 0.75) * 4.0);
 }
 
-// 2B Yapay Ufuk ile cakismayan dis optik kose parantezleri
+// Outer optical frame brackets placed outside the 2D artificial horizon pitch ladder to avoid overlap
 float drawCornerBrackets(vec2 uv) {
     vec2 px = (uv - 0.5) * OutSize;
     float ax = abs(px.x);
@@ -113,19 +124,23 @@ float drawCornerBrackets(vec2 uv) {
 
 void main() {
     vec3 color = texture(DiffuseSampler, texCoord).rgb;
+
+    // Pass-through safety guard in case mode 0 is ever bound directly
     if (VisionMode < 0.5) {
-            fragColor = vec4(color, 1.0);
-            return;
-        }
+        fragColor = vec4(color, 1.0);
+        return;
+    }
+
     float rawDepth = texture(DepthSampler, texCoord).r;
     float linearDepth = linearizeDepth(rawDepth);
     bool isSky = rawDepth >= 0.9998;
 
-    // --- MOD 1: FLIR WHITE-HOT ---
+    // --- MODE 1: FLIR WHITE-HOT ---
     if (VisionMode < 1.5) {
         float intensity = computeThermal(color, linearDepth, isSky);
         vec3 flirColor = vec3(intensity * 0.95, intensity * 0.99, intensity);
 
+        // Adaptive bracket contrast so markers remain legible over both hot and cold backgrounds
         float brackets = drawCornerBrackets(texCoord);
         vec3 bracketColor = intensity > 0.55 ? vec3(0.05, 0.08, 0.10) : vec3(0.0, 0.90, 1.0);
         flirColor = mix(flirColor, bracketColor, brackets * 0.75);
@@ -134,7 +149,7 @@ void main() {
         return;
     }
 
-    // --- MOD 2: FLIR IRONBOW (SAHTE RENKLI TERMAL) ---
+    // --- MODE 2: FLIR IRONBOW (FALSE-COLOR THERMAL) ---
     if (VisionMode < 2.5) {
         float intensity = computeThermal(color, linearDepth, isSky);
         vec3 ironColor = ironbowPalette(intensity);
@@ -146,8 +161,9 @@ void main() {
         return;
     }
 
-    // --- MOD 3: LINEARIZED DEPTH BUFFER ---
+    // --- MODE 3: LINEARIZED DEPTH BUFFER ---
     if (VisionMode < 3.5) {
+        // Maps 0..80 blocks linearly, then applies mild gamma curve (1.35) for clearer near-field contrast
         float vis = isSky ? 0.0 : clamp(1.0 - (linearDepth / 80.0), 0.0, 1.0);
         vis = pow(vis, 1.35);
         vec3 depthColor = mix(vec3(0.03, 0.05, 0.12), vec3(0.85, 0.98, 1.0), vis);
@@ -155,7 +171,7 @@ void main() {
         return;
     }
 
-    // --- MOD 4: SOBEL KENAR TESPITI / LIDAR ---
+    // --- MODE 4: SOBEL EDGE DETECTION / LIDAR ---
     float edge = computeSobel(texCoord);
     float depthFade = isSky ? 0.0 : exp(-linearDepth * 0.015);
     vec3 baseDark = vec3(luminance(color) * 0.12) * depthFade;

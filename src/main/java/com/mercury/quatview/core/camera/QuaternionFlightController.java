@@ -3,19 +3,27 @@ package com.mercury.quatview.core.camera;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+/**
+ * Quaternion-native discrete PD flight controller powering both MOUSE_AIM
+ * (War Thunder-style instructor) and FPV_ACRO modes.
+ *
+ * Instead of subtracting Euler angles — which breaks down near +/-90 deg pitch — attitude
+ * error is computed directly on S^3 via qErr = qCurr^-1 * qAim and fed into a PD control
+ * law (u = Kp * e - Kd * omega) to track the aim cursor cleanly without overshoot.
+ */
 public final class QuaternionFlightController {
 
-    // Ayrik zamanli PD kazanc katsayilari (20 TPS, ANGULAR_DRAG = 0.78 icin ayarli)
+    // Discrete PD gains tuned for 20 TPS and DroneEntity's angular drag (0.78)
     private static final float KP = 2.0f;
     private static final float KD = 6.0f;
 
-    // Mouse-Aim ucus bilgisayari parametreleri
+    // Mouse-Aim flight instructor limits
     private static final float MAX_AIM_CONE_RAD = (float) Math.toRadians(42.0);
     private static final float LEVEL_RATE = 0.22f;
     private static final float TURN_BANK_GAIN = 0.55f;
     private static final float MAX_BANK_RAD = (float) Math.toRadians(32.0);
 
-    // Klavye yedek donus hizi (radyan/tick)
+    // Fallback keyboard angular step (rad/tick)
     private static final float KEY_ROT_STEP = 0.085f;
     private static final float QUAT_EPSILON = 1.0e-6f;
 
@@ -23,7 +31,7 @@ public final class QuaternionFlightController {
     private final Quaternionf aimRot = new Quaternionf();
     private boolean initialized = false;
 
-    // Zero-allocation calisma tamponlari
+    // Zero-allocation scratch buffers
     private final Quaternionf invCurr = new Quaternionf();
     private final Quaternionf invPrev = new Quaternionf();
     private final Quaternionf qErr = new Quaternionf();
@@ -54,15 +62,14 @@ public final class QuaternionFlightController {
         initialized = false;
     }
 
+    /** Snaps the aim target to the drone's current attitude to prevent sudden jerks on link/mode switch. */
     public void syncTo(Quaternionf droneOrientation) {
         aimRot.set(droneOrientation);
         safeNormalize(aimRot);
         initialized = true;
     }
 
-    /**
-     * Fareden gelen radyan cinsinden yerel yaw/pitch degisimini hedef dordeye ekler.
-     */
+    /** Applies incremental local-space mouse yaw/pitch deltas (radians) directly to the aim quaternion. */
     public void addMouseInput(float deltaYawRad, float deltaPitchRad) {
         if (!initialized)
             return;
@@ -70,13 +77,20 @@ public final class QuaternionFlightController {
         safeNormalize(aimRot);
     }
 
+    /** Writes the world-space 3D aim ray (-Z rotated by aimRot) for HUD reticle projection. */
     public void getAimDirection(Vector3f out) {
         aimRot.transform(out.set(0.0f, 0.0f, -1.0f));
     }
 
     /**
-     * Drone'un mevcut ve onceki yonelimine gore PD kontrol komutlarini hesaplar.
-     * outCmd: x = pitch, y = yaw, z = roll ([-1, +1] araliginda)
+     * Computes normalized [-1, +1] angular torque commands for the drone.
+     *
+     * @param prevRot    drone orientation from the previous tick
+     * @param currRot    drone orientation from the current tick
+     * @param keyPitch   fallback keyboard pitch input
+     * @param keyYaw     fallback keyboard yaw input
+     * @param manualRoll direct pilot roll input (overrides auto-level/auto-bank when held)
+     * @param outCmd     output command vector (x = pitch, y = yaw, z = roll)
      */
     public void computeCommands(
             Quaternionf prevRot,
@@ -89,13 +103,14 @@ public final class QuaternionFlightController {
         if (!initialized)
             syncTo(currRot);
 
-        // 1. Klavye ok tuslari yedek kontrol olarak hedef dordeyi cevirmeye devam eder
+        // 1. Optional arrow-key steering drives the same aim quaternion seamlessly
         if (Math.abs(keyYaw) > 1.0e-4f || Math.abs(keyPitch) > 1.0e-4f) {
             aimRot.rotateY(keyYaw * KEY_ROT_STEP).rotateX(keyPitch * KEY_ROT_STEP);
             safeNormalize(aimRot);
         }
 
-        // 2. Drone'un yerel acisal hizini olc: qVel = qPrev^-1 * qCurr
+        // 2. Estimate local angular velocity over the last tick: q_vel = q_prev^-1 * q_curr
+        // Small-angle approximation (2 * vec(q_vel)) is plenty accurate at 20 TPS
         invPrev.set(prevRot).conjugate();
         invPrev.mul(currRot, qVel);
         safeNormalize(qVel);
@@ -108,7 +123,7 @@ public final class QuaternionFlightController {
 
         boolean rollingManually = Math.abs(manualRoll) > 1.0e-4f;
 
-        // 3. Manuel roll varsa hedef dordey de roll'a eslik eder; yoksa MOUSE_AIM ufku duzler
+        // 3. Manual roll lets the aim frame roll along with the pilot; otherwise MOUSE_AIM levels the wings
         float levelWeight = 0.0f;
         if (rollingManually) {
             aimRot.rotateZ(omegaRoll);
@@ -118,23 +133,27 @@ public final class QuaternionFlightController {
             aimRot.transform(aimRight.set(1.0f, 0.0f, 0.0f));
             aimRot.transform(aimUp.set(0.0f, 1.0f, 0.0f));
 
-            // Tam dikey tirmanis/dalista (±90°) ufuk belirsiz oldugu icin duzlemeyi yumusakca sifirla
+            // Near vertical climb/dive (+-90 deg), horizon roll becomes singular — fade auto-level to zero so loops stay clean
             levelWeight = clamp((0.98f - Math.abs(aimFwd.y)) / 0.13f, 0.0f, 1.0f);
             float aimRoll = (float) Math.atan2(aimRight.y, aimUp.y);
             aimRot.rotateZ(-aimRoll * LEVEL_RATE * levelWeight);
             safeNormalize(aimRot);
         }
 
-        // 4. Hedef nisangahi drone bakis konisi icinde tut (ekrandan cikmasini onler)
+        // 4. Keep the 3D aim vector inside the forward visibility cone so the reticle never flies off-screen
         clampAimToCone(currRot);
 
-        // 5. Dordey hata vektoru: qErr = qCurr^-1 * aimRot (en kisa yay)
+        // 5. Shortest-arc quaternion error in drone-local space: q_err = q_curr^-1 * q_aim
         invCurr.set(currRot).conjugate();
         invCurr.mul(aimRot, qErr);
         safeNormalize(qErr);
+        // Double-cover guard: enforce w >= 0 so we never take the long 350-degree way around
+
+        // Remove this and the drone spins 350 degrees to turn left.
         if (qErr.w < 0.0f)
             qErr.set(-qErr.x, -qErr.y, -qErr.z, -qErr.w);
 
+        // Convert unit quaternion error into an exact axis-angle rotation vector (theta * axis)
         float errPitch = 0.0f;
         float errYaw = 0.0f;
         float errRoll = 0.0f;
@@ -147,13 +166,13 @@ public final class QuaternionFlightController {
             errRoll = qErr.z * scale;
         }
 
-        // 6. MOUSE_AIM modunda viraja girerken hedefe dogru dogal yatis (auto-bank)
+        // 6. Bank smoothly into yaw turns while in MOUSE_AIM for natural aircraft-like cornering
         if (mode == FlightControlMode.MOUSE_AIM && !rollingManually) {
             float bankTarget = clamp(errYaw * TURN_BANK_GAIN, -MAX_BANK_RAD, MAX_BANK_RAD) * levelWeight;
             errRoll += bankTarget;
         }
 
-        // 7. PD kontrol yasasi: u = Kp * e - Kd * omega
+        // 7. Discrete PD control law: u = Kp * error - Kd * omega
         float pitchCmd = clamp(KP * errPitch - KD * omegaPitch, -1.0f, 1.0f);
         float yawCmd = clamp(KP * errYaw - KD * omegaYaw, -1.0f, 1.0f);
         float rollCmd = rollingManually
@@ -163,6 +182,7 @@ public final class QuaternionFlightController {
         outCmd.set(pitchCmd, yawCmd, rollCmd);
     }
 
+    /** Pulls aimRot back onto the boundary of MAX_AIM_CONE_RAD via minimal world-space rotation. */
     private void clampAimToCone(Quaternionf currRot) {
         currRot.transform(currFwd.set(0.0f, 0.0f, -1.0f));
         aimRot.transform(aimFwd.set(0.0f, 0.0f, -1.0f));

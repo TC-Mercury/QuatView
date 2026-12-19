@@ -1,5 +1,7 @@
 package com.mercury.quatview.client.renderer;
 
+import com.mercury.quatview.client.QuatViewCameraManager;
+import com.mercury.quatview.core.camera.CameraMode;
 import com.mercury.quatview.entity.DroneEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -10,10 +12,14 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Quaternionf;
-import com.mercury.quatview.client.QuatViewCameraManager;
-import com.mercury.quatview.client.shader.PipCameraManager;
-import com.mercury.quatview.core.camera.CameraMode;
 
+/**
+ * Procedural 3D quadrotor renderer driven directly by the drone's SLERP-interpolated quaternion.
+ *
+ * Geometry (chassis, cyan nose sensor, red tail beacon, X-frame arms, and four counter-rotating rotors)
+ * is emitted directly as vertex-tinted quads using vanilla's white concrete texture, avoiding external
+ * blockbench/JSON model dependencies while keeping the visual roll/pitch/yaw coupled 1:1 to physics.
+ */
 public class DroneRenderer extends EntityRenderer<DroneEntity> {
 
     private static final ResourceLocation WHITE_TEXTURE =
@@ -24,6 +30,7 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
     private static final float HALF_PI = (float) (Math.PI / 2.0);
     private static final float ROTOR_OFFSET = 0.29f;
 
+    // Reusable per-renderer scratch quaternions to avoid allocations during entity rendering
     private final Quaternionf prevRot = new Quaternionf();
     private final Quaternionf currRot = new Quaternionf();
     private final Quaternionf interpRot = new Quaternionf();
@@ -43,6 +50,8 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
             MultiBufferSource bufferSource,
             int packedLight
     ) {
+        // Hide the active drone's own chassis in COCKPIT mode (both full-screen and PiP nose pass)
+        // so its front rotors and housing cannot clip into the nose camera
         if (QuatViewCameraManager.isOverrideActive()
                 && QuatViewCameraManager.getState().mode == CameraMode.COCKPIT
                 && entity == QuatViewCameraManager.getMainController().getTarget()) {
@@ -50,6 +59,7 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
         }
         super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
 
+        // SLERP between previous and current tick quaternions for stutter-free rotation
         entity.getPrevOrientation(prevRot);
         entity.getCurrentOrientation(currRot);
         prevRot.slerp(currRot, partialTick, interpRot).normalize();
@@ -61,21 +71,25 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
         poseStack.translate(0.0, CENTER_Y_OFFSET, 0.0);
         poseStack.mulPose(interpRot);
 
+        // Main carbon-gray body
         drawBox(poseStack.last(), consumer, packedLight,
                 -0.16f, -0.055f, -0.20f,
                 0.16f,  0.055f,  0.20f,
                 42, 46, 54, 255);
 
+        // Cyan optical nose sensor (-Z forward)
         drawBox(poseStack.last(), consumer, packedLight,
                 -0.075f, -0.035f, -0.245f,
                 0.075f,  0.035f, -0.20f,
                 0, 210, 235, 255);
 
+        // Red tail orientation beacon (+Z rear)
         drawBox(poseStack.last(), consumer, packedLight,
                 -0.06f, -0.02f, 0.20f,
                 0.06f,  0.02f, 0.22f,
                 220, 45, 45, 255);
 
+        // Diagonal X-frame arms rotated +-45 deg around local Y
         poseStack.pushPose();
         partRot.rotationY(ARM_ANGLE_RAD);
         poseStack.mulPose(partRot);
@@ -92,6 +106,7 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
                 68, 74, 84, 255);
         poseStack.popPose();
 
+        // Four corner rotors with alternating CW/CCW spin directions
         drawRotor(poseStack, consumer, packedLight, -ROTOR_OFFSET, -ROTOR_OFFSET,  spinAngle);
         drawRotor(poseStack, consumer, packedLight,  ROTOR_OFFSET, -ROTOR_OFFSET, -spinAngle);
         drawRotor(poseStack, consumer, packedLight, -ROTOR_OFFSET,  ROTOR_OFFSET, -spinAngle);
@@ -111,11 +126,13 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
         poseStack.pushPose();
         poseStack.translate(x, 0.03f, z);
 
+        // Motor bell housing
         drawBox(poseStack.last(), consumer, packedLight,
                 -0.045f, -0.02f, -0.045f,
                 0.045f,  0.035f, 0.045f,
                 28, 30, 36, 255);
 
+        // Spinning crossed propeller blades
         poseStack.translate(0.0, 0.04f, 0.0);
         partRot.rotationY(spinAngle);
         poseStack.mulPose(partRot);
@@ -132,6 +149,7 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
         poseStack.popPose();
     }
 
+    /** Emits an axis-aligned 6-face cuboid with outward normals for proper Minecraft directional shading. */
     private static void drawBox(
             PoseStack.Pose pose,
             VertexConsumer consumer,
@@ -140,22 +158,22 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
             float x1, float y1, float z1,
             int r, int g, int b, int a
     ) {
-        // +Z (Arka)
+        // +Z (Rear)
         addQuad(pose, consumer, light, r, g, b, a, 0, 0, 1,
                 x0, y0, z1,  x1, y0, z1,  x1, y1, z1,  x0, y1, z1);
-        // -Z (On)
+        // -Z (Front)
         addQuad(pose, consumer, light, r, g, b, a, 0, 0, -1,
                 x1, y0, z0,  x0, y0, z0,  x0, y1, z0,  x1, y1, z0);
-        // +Y (Ust)
+        // +Y (Top)
         addQuad(pose, consumer, light, r, g, b, a, 0, 1, 0,
                 x0, y1, z1,  x1, y1, z1,  x1, y1, z0,  x0, y1, z0);
-        // -Y (Alt)
+        // -Y (Bottom)
         addQuad(pose, consumer, light, r, g, b, a, 0, -1, 0,
                 x0, y0, z0,  x1, y0, z0,  x1, y0, z1,  x0, y0, z1);
-        // +X (Sag)
+        // +X (Right)
         addQuad(pose, consumer, light, r, g, b, a, 1, 0, 0,
                 x1, y0, z1,  x1, y0, z0,  x1, y1, z0,  x1, y1, z1);
-        // -X (Sol)
+        // -X (Left)
         addQuad(pose, consumer, light, r, g, b, a, -1, 0, 0,
                 x0, y0, z0,  x0, y0, z1,  x0, y1, z1,  x0, y1, z0);
     }
